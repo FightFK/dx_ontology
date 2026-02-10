@@ -210,6 +210,45 @@ owl:topDataProperty rdfs:domain :ProjectDetail .
           rdfs:comment "The numerical or qualitative value assigned to the KPI after project evaluation."@en .
 
 
+###  https://Dxonto.105app.site/Dx#locationName
+:locationName rdf:type owl:DatatypeProperty ;
+              rdfs:subPropertyOf owl:topDataProperty ;
+              rdfs:domain :Location ;
+              rdfs:range xsd:string ;
+              rdfs:comment "The name of the province or city where the project is located."@en .
+
+
+###  https://Dxonto.105app.site/Dx#regionName
+:regionName rdf:type owl:DatatypeProperty ;
+            rdfs:subPropertyOf owl:topDataProperty ;
+            rdfs:domain :Location ;
+            rdfs:range xsd:string ;
+            rdfs:comment "The name of the region (ภาคเหนือ, ภาคกลาง, ภาคตะวันออกเฉียงเหนือ, ภาคใต้) where the location is situated."@en .
+
+
+###  https://Dxonto.105app.site/Dx#organizationName
+:organizationName rdf:type owl:DatatypeProperty ;
+                  rdfs:subPropertyOf owl:topDataProperty ;
+                  rdfs:domain :Organization ;
+                  rdfs:range xsd:string ;
+                  rdfs:comment "The name of the organization involved in the project."@en .
+
+
+###  https://Dxonto.105app.site/Dx#budgetAmount
+:budgetAmount rdf:type owl:DatatypeProperty ;
+              rdfs:subPropertyOf owl:topDataProperty ;
+              rdfs:domain :Budget ;
+              rdfs:range xsd:decimal ;
+              rdfs:comment "The budget amount allocated for the project in numerical format."@en .
+
+
+###  https://Dxonto.105app.site/Dx#projectDescription
+:projectDescription rdf:type owl:DatatypeProperty ;
+                    rdfs:domain :DXProject ;
+                    rdfs:range xsd:string ;
+                    rdfs:comment "A detailed description of the project objectives, business type, duration, and other relevant information."@en .
+
+
 ###  https://Dxonto.105app.site/Dx#postProjectMethod
 :postProjectMethod rdf:type owl:DatatypeProperty ;
                    rdfs:subPropertyOf owl:topDataProperty ;
