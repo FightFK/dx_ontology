@@ -7,7 +7,7 @@ import { getSchemaLoader } from "./ontologyLoader.js";
 
 const LLM_URL =
   process.env.LLM_URL || "https://openrouter.ai/api/v1/chat/completions";
-const LLM_MODEL = process.env.LLM_MODEL || "google/gemini-2.0-flash-exp:free";
+const LLM_MODEL = process.env.LLM_MODEL || "google/gemini-flash-1.5-8b:free"; // Faster model for large data
 
 // 🔹 Ontology Class Descriptions
 const CLASS_DESCRIPTIONS = {
@@ -127,11 +127,15 @@ export async function extractFeaturesFromFile(filePath, fileType) {
 
         // 🔹 Format as structured text for better LLM understanding
         if (jsonData.length > 0) {
-          const headers = Object.keys(jsonData[0]);
-          console.log(`📋 Headers: ${headers.join(", ")}`);
+          const allHeaders = Object.keys(jsonData[0]);
+          // 🔹 Filter out __EMPTY columns from Excel parser
+          const headers = allHeaders.filter(h => !h.startsWith('__EMPTY'));
+          console.log(`📋 All Headers (before filter): ${allHeaders.join(", ")}`);
+          console.log(`📋 Filtered Headers: ${headers.join(", ")}`);
 
           // Create readable text with clear structure
           text = `=== Excel/CSV Data ===\n\n`;
+          text += `Total Records: ${jsonData.length}\n`;
           text += `Headers: ${headers.join(" | ")}\n\n`;
           text += `--- Data Rows ---\n\n`;
 
@@ -139,31 +143,23 @@ export async function extractFeaturesFromFile(filePath, fileType) {
             text += `Row ${idx + 1}:\n`;
             headers.forEach((header) => {
               const value = row[header];
+              // Safe value conversion - handle null/undefined/objects
               if (value !== null && value !== undefined && value !== "") {
-                text += `  ${header}: ${value}\n`;
+                const safeValue = typeof value === 'object' ? JSON.stringify(value) : String(value);
+                text += `  ${header}: ${safeValue}\n`;
               }
             });
             text += `\n`;
           });
+          
+          console.log(`📊 Total rows processed: ${jsonData.length}`);
+          console.log(`📝 Generated text length: ${text.length} characters`);
         } else {
           // Fallback to CSV format if no data
           text = XLSX.utils.sheet_to_csv(sheet);
         }
 
         console.log(`📝 First 400 chars:\n${text.substring(0, 400)}`);
-      } catch (xlsxError) {
-        console.error(`❌ Excel parsing error: ${xlsxError.message}`);
-        throw new Error(`ไม่สามารถอ่านไฟล์ Excel ได้: ${xlsxError.message}`);
-      }
-
-      try {
-        const workbook = XLSX.readFile(filePath);
-        console.log(`📊 Excel sheets: ${workbook.SheetNames.join(", ")}`);
-
-        const sheet = workbook.Sheets[workbook.SheetNames[0]];
-        text = XLSX.utils.sheet_to_csv(sheet);
-
-        console.log(`📝 First 200 chars: ${text.substring(0, 200)}`);
       } catch (xlsxError) {
         console.error(`❌ Excel parsing error: ${xlsxError.message}`);
         throw new Error(`ไม่สามารถอ่านไฟล์ Excel ได้: ${xlsxError.message}`);
@@ -309,7 +305,13 @@ ${allowedIndividuals}
    
    h) **Budget & Location**:
       - Budget: Financial allocation (properties: budgetAmount)
-      - Location: Geographic area (properties: locationName)
+      - Location: Geographic area (properties: locationName, regionName)
+        * locationName: จังหวัด (province/city name)
+        * regionName: ภูมิภาค - Extract or map to one of these regions:
+          - "ภาคเหนือ" (North): เชียงใหม่, เชียงราย, ลำปาง, ลำพูน, แม่ฮ่องสอน, น่าน, พะเยา, แพร่, อุตรดิตถ์
+          - "ภาคกลาง" (Central): กรุงเทพมหานคร, นนทบุรี, ปทุมธานี, สมุทรปราการ, สมุทรสาคร, สมุทรสงคราม, นครปฐม, ฉะเชิงเทรา, ชลบุรี, ระยอง, ปราจีนบุรี, สระแก้ว, อยุธยา, ลพบุรี, สระบุรี, สิงห์บุรี, อ่างทอง, ชัยนาท, กาญจนบุรี, นครนายก, ประจวบคีรีขันธ์, เพชรบุรี, ราชบุรี, สุพรรณบุรี, ตราด
+          - "ภาคตะวันออกเฉียงเหนือ" (Northeast/Isan): นครราชสีมา, บุรีรัมย์, สุรินทร์, ศรีสะเกษ, อุบลราชธานี, ยโสธร, ชัยภูมิ, อำนาจเจริญ, หนองบัวลำภู, ขอนแก่น, อุดรธานี, เลย, หนองคาย, มหาสารคาม, ร้อยเอ็ด, กาฬสินธุ์, สกลนคร, นครพนม, มุกดาหาร, บึงกาฬ
+          - "ภาคใต้" (South): ชุมพร, ระนอง, สุราษฎร์ธานี, พังงา, ภูเก็ต, กระบี่, นครศรีธรรมราช, ตรัง, พัทลุง, สตูล, สงขลา, ปัตตานี, ยะลา, นราธิวาส
       - Link: dxproject_1 → hasProjectDetail → budget_1/location_1
    
    i) **Digital Providers** (Vendors/Service Providers):
@@ -364,7 +366,7 @@ ${allowedIndividuals}
    ✅ Digital Providers (vendors)
 
 COMPREHENSIVE EXAMPLE:
-Text: "Kho Hong Municipality partnered with depa Southern Branch to deploy Cloud CRM system (budget 1M baht) in Satun province. The digitalization project improved citizen satisfaction by 18% and reduced response time by 30%. Main challenge was user resistance to new technology. รูปภาพโครงการ: https://drive.google.com/file/d/abc123xyz/view?usp=sharing"
+Text: "Kho Hong Municipality partnered with depa Southern Branch to deploy Cloud CRM system (budget 1M baht) in Satun province. The digitalization project improved citizen satisfaction by 18% and reduced response time by 30%. Main challenge was user resistance to new technology. ข้อมูลลักษณะธุรกิจ: ธุรกิจบริการด้านการท่องเที่ยวและโรงแรม มีบริการที่พัก อาหาร และสปา ระยะเวลาดำเนินโครงการ: 4 เดือน รูปภาพโครงการ: https://drive.google.com/file/d/abc123xyz/view?usp=sharing"
 
 Timestamp: 1734123456
 
@@ -373,13 +375,13 @@ Extract:
   "entities": [
     {"id": "dxproject_1734123456_1", "type": "DXProject", "label": "Kho Hong Cloud CRM", "lang": "en", "properties": {
       "projectName": "Kho Hong Cloud CRM",
-      "projectDescription": "Cloud CRM deployment for citizen services | Images: https://drive.google.com/file/d/abc123xyz/view?usp=sharing"
+      "projectDescription": "Cloud CRM deployment for citizen services. ธุรกิจ: ธุรกิจบริการด้านการท่องเที่ยวและโรงแรม มีบริการที่พัก อาหาร และสปา. ระยะเวลา: 4 เดือน | Images: https://drive.google.com/file/d/abc123xyz/view?usp=sharing"
     }},
     {"id": "organization_1734123456_1", "type": "Organization", "label": "Kho Hong Municipality", "lang": "en", "properties": {"organizationName": "Kho Hong Municipality"}},
     {"id": "organization_1734123456_2", "type": "Organization", "label": "depa Southern Branch", "lang": "en", "properties": {"organizationName": "depa Southern Branch"}},
     {"id": "techproduct_1734123456_1", "type": "TechProduct", "label": "Cloud CRM", "lang": "en", "properties": {"productName": "Cloud CRM"}},
     {"id": "budget_1734123456_1", "type": "Budget", "label": "1000000", "properties": {"budgetAmount": 1000000}},
-    {"id": "location_1734123456_1", "type": "Location", "label": "Satun", "lang": "en", "properties": {"locationName": "Satun"}},
+    {"id": "location_1734123456_1", "type": "Location", "label": "Satun", "lang": "en", "properties": {"locationName": "Satun", "regionName": "ภาคใต้"}},
     {"id": "digitalization_1734123456_1", "type": "Digitalization", "label": "Digitalization Phase", "lang": "en"},
     {"id": "resultproject_1734123456_1", "type": "ResultProject", "label": "Citizen satisfaction +18%", "lang": "en"},
     {"id": "resultproject_1734123456_2", "type": "ResultProject", "label": "Response time -30%", "lang": "en"},
@@ -411,16 +413,50 @@ Extract:
   ]
 }
 
+CRITICAL: This text contains MULTIPLE projects/records. Extract ALL of them, creating separate entities for EACH project with unique IDs.
+
+CRITICAL EXTRACTION RULES FOR EXCEL DATA:
+1. **Each row = ONE complete project** - Process EVERY row without stopping
+2. **Handle different data formats**:
+   a) FULL DATA (with budget, location, etc.): Extract all available fields
+   b) MINIMAL DATA (only ID, title, URLs): Create basic project with description containing the URLs
+      - Example format: {"id": "dxproject_${timestamp}_1", "type": "DXProject", "label": "Project Title", 
+        "properties": {"projectName": "Project Title", "projectDescription": "Project info | Resources: [URL1], [URL2]"}}
+3. **MUST extract Location entity** for every project IF location data is present:
+   - Look for column names like: "จังหวัด", "province", "location", "สถานที่"
+   - Create Location entity with locationName and regionName properties
+   - Example: {"id": "location_${timestamp}_1", "type": "Location", "properties": {"locationName": "สงขลา", "regionName": "ภาคใต้"}}
+4. **MUST link Location to project**: dxproject_X → hasProjectDetail → location_X
+5. **Handle URLs in data**:
+   - Column names like: "ลิงค์", "link", "URL", "รูปภาพ", "image"
+   - Store ALL URLs in projectDescription with clear format
+   - Format examples:
+     * "Project about solar dryer | Resources: https://drive.google.com/file/d/xxx/view, https://drive.google.com/file/d/yyy/view"
+     * "Smart city drone project | Images: https://youtube.com/watch?v=xxx, https://khohongcity.go.th/frontpage"
+6. **projectDescription format** - Include ALL these in one string (if available):
+   - Project objectives/description (from "รายละเอียด", "description", "หัวข้อเรื่อง" columns)
+   - "ธุรกิจ: [business type from ข้อมูลลักษณะธุรกิจ]" (if present)
+   - "ระยะเวลา: X เดือน" (from ระยะเวลาดำเนินโครงการ) (if present)
+   - "ROI: [value]" (from ROI column - can be percentage like "95.75%" or amount like "432,000 บาท") (if present)
+   - "| Resources: [URL1], [URL2], ..." (always include URLs)
+7. **Map province to region** using the list provided in section (h) above (if location present)
+
 IMPORTANT: Use this timestamp in ALL entity IDs: ${timestamp}
 ID format: {type}_${timestamp}_{number}
-Example: dxproject_${timestamp}_1, organization_${timestamp}_1
+Example: dxproject_${timestamp}_1, organization_${timestamp}_1, location_${timestamp}_1
+
+For multiple projects:
+- dxproject_${timestamp}_1, dxproject_${timestamp}_2, dxproject_${timestamp}_3, ...
+- organization_${timestamp}_1, organization_${timestamp}_2, organization_${timestamp}_3, ...
+- location_${timestamp}_1, location_${timestamp}_2, location_${timestamp}_3, ...
+- Each project must link to its own organization, location, results, etc.
 
 Text to analyze:
-${text.substring(0, 5000)}`,
+${text}`,
           },
         ],
         temperature: 0.1,
-        max_tokens: 4000,
+        max_tokens: 50000,
         response_format: { type: "json_object" },
       },
       {
@@ -430,7 +466,9 @@ ${text.substring(0, 5000)}`,
           "HTTP-Referer": process.env.YOUR_SITE_URL || "http://localhost:3000",
           "X-Title": process.env.YOUR_APP_NAME || "DX_Ontology_System",
         },
-        timeout: 60000,
+        timeout: 180000, // 3 minutes for large Excel files
+        maxContentLength: Infinity,
+        maxBodyLength: Infinity,
       }
     );
 
@@ -477,11 +515,29 @@ ${text.substring(0, 5000)}`,
     }
 
     const parsed = JSON.parse(jsonStr);
-    console.log(
-      `✅ Parsed ${parsed.entities?.length || 0} entities, ${
-        parsed.relations?.length || 0
-      } relations`
-    );
+    console.log(`✅ Parsed Results:`);
+    console.log(`   - Entities: ${parsed.entities?.length || 0}`);
+    console.log(`   - Relations: ${parsed.relations?.length || 0}`);
+    
+    // Show first few entities for debugging
+    if (parsed.entities && parsed.entities.length > 0) {
+      console.log(`📋 First 3 entities:`);
+      parsed.entities.slice(0, 3).forEach((entity, idx) => {
+        console.log(`   ${idx + 1}. ${entity.type}: ${entity.label || entity.id}`);
+      });
+    }
+    
+    // Show sample of extracted data
+    console.log(`\n📊 Extraction Summary by Type:`);
+    const typeCounts = {};
+    if (parsed.entities) {
+      parsed.entities.forEach(e => {
+        typeCounts[e.type] = (typeCounts[e.type] || 0) + 1;
+      });
+      Object.entries(typeCounts).forEach(([type, count]) => {
+        console.log(`   - ${type}: ${count}`);
+      });
+    }
 
     // 🔹 Validate against schema
     const validationErrors = [];

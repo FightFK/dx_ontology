@@ -54,16 +54,225 @@ IMPORTANT RULES:
 5. Use proper property paths for traversing relationships
 6. Add LIMIT clause if not specified (default: 100)
 
+CRITICAL - Property Usage:
+- Organization: :organizationName
+- Location: :locationName (province/city), :regionName (region: ภาคเหนือ, ภาคกลาง, ภาคตะวันออกเฉียงเหนือ, ภาคใต้)
+- TechProduct: :productName
+- DXProject: :projectName, :projectDescription
+- Projects link to locations: ?project :hasProjectDetail ?location . ?location :locationName ?locationName ; :regionName ?regionName
+
+CRITICAL - Business Type / Industry Search:
+- Business types are stored in :projectDescription (e.g., "ธุรกิจ: โรงแรม", "ธุรกิจ: โลจิสติกส์", "ธุรกิจ: โรงสีข้าว")
+- Project duration is also in :projectDescription (e.g., "ระยะเวลา: 4 เดือน")
+- ROI is in :projectDescription (e.g., "ROI: 95.75%", "ROI: 432,000 บาท")
+- Search using: ?project :projectDescription ?desc . FILTER(CONTAINS(LCASE(?desc), "โรงแรม"))
+
+CRITICAL - Location Search:
+- Search by province: ?location :locationName ?locName . FILTER(CONTAINS(LCASE(?locName), "กำแพงเพชร"))
+- Search by region: ?location :regionName ?region . FILTER(?region = "ภาคกลาง")
+- Exact region match: FILTER(?region = "ภาคเหนือ") or FILTER(?region = "ภาคใต้") or FILTER(?region = "ภาคกลาง") or FILTER(?region = "ภาคตะวันออกเฉียงเหนือ")
+
 CRITICAL - Search Strategy:
 - DO NOT use hard-coded URIs like :CitizenCare2_0
 - Instead, use variables and FILTER to search by properties
-- For project names: use ?project :projectName ?name . FILTER(CONTAINS(LCASE(?name), "citizen care"))
-- For labels: use ?entity rdfs:label ?label . FILTER(CONTAINS(LCASE(?label), "search term"))
+- For project names: ?project :projectName ?name . FILTER(CONTAINS(LCASE(?name), "citizen care"))
+- For organizations: ?org a :Organization ; :organizationName ?orgName . FILTER(CONTAINS(LCASE(?orgName), "search"))
+- For provinces: ?location a :Location ; :locationName ?locationName . FILTER(CONTAINS(LCASE(?locationName), "กำแพงเพชร"))
+- For regions: ?location a :Location ; :regionName ?regionName . FILTER(?regionName = "ภาคกลาง")
+- For business types: ?project :projectDescription ?desc . FILTER(CONTAINS(LCASE(?desc), "โรงแรม"))
+- For ROI: ?project :projectDescription ?desc . FILTER(CONTAINS(?desc, "ROI:") && CONTAINS(?desc, "100%"))
 - Always use LCASE() and CONTAINS() for flexible text matching
 
-Example:
+CRITICAL - Aggregation Queries (COUNT, GROUP BY, ORDER BY):
+Use for questions about "most", "least", "how many", "count", "total":
+
+Example 1 - Count organizations by location:
+PREFIX : <http://localhost:3000/ontology/dx#>
+
+SELECT ?locationName (COUNT(DISTINCT ?org) AS ?count) WHERE {
+  ?project a :DXProject ;
+           :hasProjectDetail ?org, ?location .
+  ?org a :Organization .
+  ?location a :Location ;
+            :locationName ?locationName .
+} 
+GROUP BY ?locationName 
+ORDER BY DESC(?count) 
+LIMIT 10
+
+Example 2 - Find tech products used by hotels:
+PREFIX : <http://localhost:3000/ontology/dx#>
+
+SELECT ?productName WHERE {
+  ?project a :DXProject ;
+           :projectDescription ?desc ;
+           :hasTechProduct ?tech .
+  ?tech :productName ?productName .
+  FILTER(CONTAINS(LCASE(?desc), "โรงแรม") || CONTAINS(LCASE(?desc), "hotel") || CONTAINS(LCASE(?desc), "รีสอร์ท"))
+}
+GROUP BY ?productName
+LIMIT 20
+
+Example 3 - Find organizations in logistics industry:
+PREFIX : <http://localhost:3000/ontology/dx#>
+
+SELECT ?orgName WHERE {
+  ?project a :DXProject ;
+           :projectDescription ?desc ;
+           :hasProjectDetail ?org .
+  ?org a :Organization ;
+       :organizationName ?orgName .
+  FILTER(CONTAINS(LCASE(?desc), "โลจิสติกส์") || CONTAINS(LCASE(?desc), "logistics") || CONTAINS(LCASE(?desc), "ขนส่ง"))
+}
+LIMIT 20
+
+Example 4 - Count projects by duration ≤ 4 months:
+PREFIX : <http://localhost:3000/ontology/dx#>
+
+SELECT ?orgName WHERE {
+  ?project a :DXProject ;
+           :projectDescription ?desc ;
+           :hasProjectDetail ?org .
+  ?org a :Organization ;
+       :organizationName ?orgName .
+  FILTER(CONTAINS(?desc, "ระยะเวลา: 3 เดือน") || CONTAINS(?desc, "ระยะเวลา: 4 เดือน"))
+}
+LIMIT 50
+
+Example 5 - Simple search:
 WRONG: :CitizenCare2_0 :hasTechProduct ?tech .
-RIGHT: ?project a :DXProject ; :projectName ?name ; :hasTechProduct ?tech . FILTER(CONTAINS(LCASE(?name), "citizen care"))`
+RIGHT: ?project a :DXProject ; :projectName ?name ; :hasTechProduct ?tech . FILTER(CONTAINS(LCASE(?name), "citizen care"))
+
+Example 6 - "บริษัทโรงสีข้าวใช้เทคโนโลยีอะไร" (Rice mill companies use what technology):
+PREFIX : <http://localhost:3000/ontology/dx#>
+
+SELECT DISTINCT ?projectName ?orgName ?desc WHERE {
+  ?project a :DXProject ;
+           :projectName ?projectName ;
+           :projectDescription ?desc ;
+           :hasProjectDetail ?org .
+  ?org a :Organization ;
+       :organizationName ?orgName .
+  FILTER(CONTAINS(LCASE(?desc), "โรงสี") || CONTAINS(LCASE(?orgName), "โรงสี"))
+}
+LIMIT 20
+
+NOTE: Technology names are in :projectDescription text. Look for keywords like "EasyRice", "IoT", etc.
+
+Example 7 - "บริษัทที่เกี่ยวกับโรงแรมต้องการเทคโนโลยีด้านใดบ้าง" (Hotel companies need what technology):
+PREFIX : <http://localhost:3000/ontology/dx#>
+
+SELECT DISTINCT ?projectName ?orgName ?desc WHERE {
+  ?project a :DXProject ;
+           :projectName ?projectName ;
+           :projectDescription ?desc ;
+           :hasProjectDetail ?org .
+  ?org a :Organization ;
+       :organizationName ?orgName .
+  FILTER(CONTAINS(LCASE(?desc), "โรงแรม") || CONTAINS(LCASE(?desc), "hotel") || CONTAINS(LCASE(?desc), "รีสอร์ท") || CONTAINS(LCASE(?orgName), "โรงแรม"))
+}
+LIMIT 20
+
+NOTE: Technology details are embedded in :projectDescription. Extract software/system names from the text.
+
+Example 8 - "บริษัทในจังหวัดกำแพงเพชรมีกี่บริษัท" (How many companies in Kamphaeng Phet province):
+PREFIX : <http://localhost:3000/ontology/dx#>
+
+SELECT (COUNT(DISTINCT ?org) as ?count) WHERE {
+  ?project a :DXProject ;
+           :hasProjectDetail ?org, ?location .
+  ?org a :Organization .
+  ?location a :Location ;
+            :locationName ?locationName .
+  FILTER(CONTAINS(LCASE(?locationName), "กำแพงเพชร"))
+}
+
+Example 9 - "ภาคกลางมีโครงการกี่โครงการ" (How many projects in Central region):
+PREFIX : <http://localhost:3000/ontology/dx#>
+
+SELECT (COUNT(DISTINCT ?project) as ?count) WHERE {
+  ?project a :DXProject ;
+           :hasProjectDetail ?location .
+  ?location a :Location ;
+            :regionName ?regionName .
+  FILTER(?regionName = "ภาคกลาง")
+}
+
+Example 10 - "โครงการในภาคเหนือมี ROI เกิน 100% มีอะไรบ้าง" (Projects in North region with ROI > 100%):
+PREFIX : <http://localhost:3000/ontology/dx#>
+
+SELECT ?projectName ?orgName ?desc ?locationName WHERE {
+  ?project a :DXProject ;
+           :projectName ?projectName ;
+           :projectDescription ?desc ;
+           :hasProjectDetail ?org, ?location .
+  ?org a :Organization ;
+       :organizationName ?orgName .
+  ?location a :Location ;
+            :locationName ?locationName ;
+            :regionName ?regionName .
+  FILTER(?regionName = "ภาคเหนือ" && CONTAINS(?desc, "ROI:") && (CONTAINS(?desc, "100%") || CONTAINS(?desc, "200%") || CONTAINS(?desc, "1200%")))
+}
+LIMIT 20
+
+Example 11 - "โครงการใดเกี่ยวข้องกับ Smart Manufacturing" (Which projects related to Smart Manufacturing):
+PREFIX : <http://localhost:3000/ontology/dx#>
+
+SELECT ?projectName ?desc WHERE {
+  ?project a :DXProject ;
+           :projectName ?projectName ;
+           :projectDescription ?desc .
+  FILTER(CONTAINS(LCASE(?desc), "smart manufacturing") || CONTAINS(LCASE(?desc), "iot") || CONTAINS(LCASE(?desc), "อุตสาหกรรม"))
+}
+LIMIT 20
+
+Example 12 - "จังหวัดใดมีจำนวนบริษัทที่ลงทะเบียนมากที่สุด" (Which province has most companies):
+PREFIX : <http://localhost:3000/ontology/dx#>
+
+SELECT ?locationName (COUNT(DISTINCT ?project) as ?count) WHERE {
+  ?project a :DXProject ;
+           :hasProjectDetail ?location .
+  ?location a :Location ;
+            :locationName ?locationName .
+}
+GROUP BY ?locationName
+ORDER BY DESC(?count)
+LIMIT 10
+
+CRITICAL - Video/Photo/Resources/Links Search:
+When asked for "video", "photo", "image", "link", "URL", "evidence", "resources", "ไฟล์", "รูปภาพ", "วิดีโอ", "ลิงค์":
+- ALWAYS include :projectDescription in SELECT
+- URLs are stored in :projectDescription with format: "Description | Resources: [URL1], [URL2]"
+
+Example 13 - "Video or photo evidence of OTOD AI projects in Phuket and Krabi" (หาวิดีโอหรือรูปภาพโครงการ OTOD AI ในจังหวัดภูเก็ตและกระบี่):
+PREFIX : <http://localhost:3000/ontology/dx#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT DISTINCT ?projectName ?projectDescription ?locationName WHERE {
+  ?project a :DXProject ;
+           rdfs:label ?projectName ;
+           :projectDescription ?projectDescription ;
+           :hasProjectDetail ?location .
+  ?location a :Location ;
+            :locationName ?locationName .
+  FILTER(CONTAINS(LCASE(?projectName), "otod") || CONTAINS(LCASE(?projectDescription), "otod"))
+  FILTER(CONTAINS(LCASE(?locationName), "ภูเก็ต") || CONTAINS(LCASE(?locationName), "กระบี่") || CONTAINS(LCASE(?locationName), "phuket") || CONTAINS(LCASE(?locationName), "krabi"))
+  FILTER(CONTAINS(?projectDescription, "http") || CONTAINS(?projectDescription, "www.") || CONTAINS(?projectDescription, "Resources:"))
+}
+LIMIT 20
+
+Example 14 - "Show me links/resources for Smart Agriculture projects" (ขอลิงค์โครงการเกษตรอัจฉริยะ):
+PREFIX : <http://localhost:3000/ontology/dx#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT DISTINCT ?projectName ?projectDescription WHERE {
+  ?project a :DXProject ;
+           rdfs:label ?projectName ;
+           :projectDescription ?projectDescription .
+  FILTER(CONTAINS(LCASE(?projectName), "agriculture") || CONTAINS(LCASE(?projectName), "เกษตร") || CONTAINS(LCASE(?projectDescription), "เกษตร"))
+  FILTER(CONTAINS(?projectDescription, "http") || CONTAINS(?projectDescription, "Resources:"))
+}
+LIMIT 20`
           },
           {
             role: "user",
@@ -177,11 +386,12 @@ LIMIT 200`;
 PREFIX : <http://localhost:3000/ontology/dx#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT ?project ?projectName ?tech ?techName ?org ?orgName ?result ?resultLabel 
+SELECT ?project ?projectName ?projectDescription ?tech ?techName ?org ?orgName ?result ?resultLabel 
        ?dimension ?dimensionLabel ?phase ?phaseLabel ?kpi ?kpiLabel
 WHERE {
   ?project a :DXProject .
   OPTIONAL { ?project rdfs:label ?projectName }
+  OPTIONAL { ?project :projectDescription ?projectDescription }
   OPTIONAL { 
     ?project :hasTechProduct ?tech .
     OPTIONAL { ?tech rdfs:label ?techName }
@@ -276,7 +486,10 @@ LIMIT 1000`;
     // Group data by project (only for comprehensive project queries)
     let dataContext, structuredData;
     
-    if (retrievalQuery.includes('budgetAmount')) {
+    if (retrievalQuery.includes('budgetAmount') || question.toLowerCase().includes('video') || 
+        question.toLowerCase().includes('photo') || question.toLowerCase().includes('link') ||
+        question.toLowerCase().includes('url') || question.toLowerCase().includes('resource') ||
+        question.includes('รูปภาพ') || question.includes('วิดีโอ') || question.includes('ลิงค์')) {
       // Group data by project for better analysis
       const projectMap = {};
       bindings.forEach(b => {
@@ -294,6 +507,11 @@ LIMIT 1000`;
             budgetAmount: null,
             budgetSource: null
           };
+        }
+        
+        // Always use first non-null projectDescription
+        if (b.projectDescription?.value && !projectMap[projName].projectDescription) {
+          projectMap[projName].projectDescription = b.projectDescription.value;
         }
         
         if (b.techName?.value) projectMap[projName].technologies.add(b.techName.value);
@@ -328,7 +546,6 @@ LIMIT 1000`;
     }
     
     // Step 2: Let LLM analyze and answer from retrieved data
-    // Step 2: Let LLM analyze and answer from retrieved data
     console.log('🤖 Analyzing data with LLM...');
     const res = await axios.post(
       LLM_URL,
@@ -343,7 +560,15 @@ Rules:
 - Answer based ONLY on the provided data
 - If information is not in the data, say so clearly
 - Be concise and clear
-- Respond in the same language as the question`
+- Respond in the same language as the question
+
+CRITICAL - When asked for video/photo/image/link/URL/resources/evidence:
+- Look for "projectDescription" field in the data
+- Extract ALL URLs from projectDescription (look for http://, https://, www., Resources:, Images:, | Resources:)
+- List the URLs clearly in your answer
+- If projectDescription contains URLs after "Resources:" or "Images:" or "| Resources:", extract and show them
+- Format: "Found resources: [URL1], [URL2], [URL3]"
+- If no URLs found in projectDescription, say "No video/photo links found in the data"`
           },
           {
             role: "user",
@@ -353,7 +578,7 @@ ${dataContext}
 
 Question: ${question}
 
-Please answer the question based on the data above.`
+Please answer the question based on the data above. If the question asks for videos, photos, or links, extract and list ALL URLs from the projectDescription field.`
           }
         ],
         temperature: 0.3,
